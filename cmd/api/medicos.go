@@ -9,7 +9,27 @@ import (
 )
 
 func (app *application) crearMedicoHandler(w http.ResponseWriter, r *http.Request) {
-	fmt.Fprintln(w, "Crea un nuevo médico")
+
+	var input struct {
+		Nombre       string `json:"nombre"`
+		Email        string `json:"email"`
+		Telefono     string `json:"telefono"`
+		Documento    string `json:"documento"`
+		Especialidad string `json:"especialidad"`
+		Direccion    struct {
+			Calle     string `json:"calle"`
+			Numero    string `json:"numero"`
+			Localidad string `json:"localidad"`
+			Ciudad    string `json:"ciudad"`
+		} `json:"direccion"`
+	}
+
+	err := app.readJSON(w, r, &input)
+	if err != nil {
+		app.badRequestResponse(w, r, err)
+	}
+
+	fmt.Fprintf(w, "%+v\n", input)
 }
 
 func (app *application) obtenerMedicoHandler(w http.ResponseWriter, r *http.Request) {

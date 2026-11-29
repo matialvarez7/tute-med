@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/matialvarez7/tute-med/internal/data"
+	"github.com/matialvarez7/tute-med/internal/validator"
 )
 
 func (app *application) crearMedicoHandler(w http.ResponseWriter, r *http.Request) {
@@ -27,6 +28,25 @@ func (app *application) crearMedicoHandler(w http.ResponseWriter, r *http.Reques
 	err := app.readJSON(w, r, &input)
 	if err != nil {
 		app.badRequestResponse(w, r, err)
+	}
+
+	v := validator.New()
+
+	v.Check(input.Nombre != "", "nombre", "debe ingresar un nombre")
+	v.Check(input.Email != "", "email", "debe ingresar un email")
+	v.Check(validator.Matches(input.Email, validator.EmailRX), "email", "debe ingresar un email válido")
+	v.Check(input.Telefono != "", "telefono", "debe ingresar un teléfono")
+	v.Check(input.Documento != "", "documento", "debe ingresar un documento")
+	v.Check(validator.Matches(input.Documento, validator.DocumentoRX), "documento", "el documento debe ser númerico entre 7 y 8 caracteres")
+	v.Check(input.Especialidad != "", "especialidad", "debe ingresar una especialidad")
+	v.Check(input.Direccion.Calle != "", "calle", "debe ingresar una calle para la dirección")
+	v.Check(input.Direccion.Numero != "", "numero", "debe ingresar un número de calle")
+	v.Check(input.Direccion.Localidad != "", "localidad", "debe ingresar la localidad")
+	v.Check(input.Direccion.Ciudad != "", "ciudad", "debe ingresar una ciudad")
+
+	if !v.Valid() {
+		app.failedValidatonResponse(w, r, v.Errors)
+		return
 	}
 
 	fmt.Fprintf(w, "%+v\n", input)

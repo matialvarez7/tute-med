@@ -30,21 +30,23 @@ func (app *application) crearMedicoHandler(w http.ResponseWriter, r *http.Reques
 		app.badRequestResponse(w, r, err)
 	}
 
+	medico := &data.Medico{
+		Nombre:       input.Nombre,
+		Email:        input.Email,
+		Telefono:     input.Telefono,
+		Documento:    input.Documento,
+		Especialidad: input.Especialidad,
+		Direccion: data.Direccion{
+			Calle:     input.Direccion.Calle,
+			Numero:    input.Direccion.Numero,
+			Localidad: input.Direccion.Localidad,
+			Ciudad:    input.Direccion.Ciudad,
+		},
+	}
+
 	v := validator.New()
 
-	v.Check(input.Nombre != "", "nombre", "debe ingresar un nombre")
-	v.Check(input.Email != "", "email", "debe ingresar un email")
-	v.Check(validator.Matches(input.Email, validator.EmailRX), "email", "debe ingresar un email válido")
-	v.Check(input.Telefono != "", "telefono", "debe ingresar un teléfono")
-	v.Check(input.Documento != "", "documento", "debe ingresar un documento")
-	v.Check(validator.Matches(input.Documento, validator.DocumentoRX), "documento", "el documento debe ser númerico entre 7 y 8 caracteres")
-	v.Check(input.Especialidad != "", "especialidad", "debe ingresar una especialidad")
-	v.Check(input.Direccion.Calle != "", "calle", "debe ingresar una calle para la dirección")
-	v.Check(input.Direccion.Numero != "", "numero", "debe ingresar un número de calle")
-	v.Check(input.Direccion.Localidad != "", "localidad", "debe ingresar la localidad")
-	v.Check(input.Direccion.Ciudad != "", "ciudad", "debe ingresar una ciudad")
-
-	if !v.Valid() {
+	if data.ValidateMedico(v, medico); !v.Valid() {
 		app.failedValidatonResponse(w, r, v.Errors)
 		return
 	}

@@ -1,11 +1,13 @@
 package main
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,18 +30,25 @@ type envelope map[string]any
 
 func (app *application) writeJSON(w http.ResponseWriter, status int, data envelope, headers http.Header) error {
 
-	js, err := json.Marshal(data)
+	opts := []json.Options{
+		json.Deterministic(true),
+		jsontext.Multiline(true),
+	}
+
+	js, err := json.Marshal(data, opts...)
 	if err != nil {
 		return err
 	}
 
 	js = append(js, '\n')
 
-	for key, value := range headers {
-		w.Header()[key] = value
+	for key, values := range headers {
+		for _, value := range values {
+			w.Header().Add(key, value)
+		}
 	}
 
-	w.Header().Add("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	w.Write(js)
 
@@ -50,43 +59,106 @@ func (app *application) readJSON(w http.ResponseWriter, r *http.Request, dst any
 
 	maxBytes := 1_048_576
 	r.Body = http.MaxBytesReader(w, r.Body, int64(maxBytes))
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	err := dec.Decode(dst)
+	err := json.UnmarshalRead(r.Body, dst, json.RejectUnknownMembers(true))
 	if err != nil {
-		var syntaxError *json.SyntaxError
-		var unnmarshalTypeError *json.UnmarshalTypeError
-		var invalidUnmarshalErro *json.InvalidUnmarshalError
+		var synError *jsontext.SyntacticError
+		var semErr *json.SemanticError
 		var maxBytesError *http.MaxBytesError
 
 		switch {
-		case errors.As(err, &syntaxError):
-			return fmt.Errorf("body contains badly-formed JSON (at character %d)", syntaxError.Offset)
-		case errors.Is(err, io.ErrUnexpectedEOF):
-			return errors.New("body contains badly-formed JSON")
-		case errors.As(err, &unnmarshalTypeError):
-			if unnmarshalTypeError.Field != "" {
-				return fmt.Errorf("body contains incorrect JSON type for field %q", unnmarshalTypeError.Field)
-			}
-			return fmt.Errorf("body contains incorrect JSON type (at characte %d)", unnmarshalTypeError.Offset)
-		case errors.Is(err, io.EOF):
-			return errors.New("body must not be empty")
-		case strings.HasPrefix(err.Error(), "json: unknown field "):
-			fieldName := strings.TrimPrefix(err.Error(), "json: unknown field ")
-			return fmt.Errorf("body contains unknown key %s", fieldName)
+		case errors.As(err, &synError):
+			return convertSyntaticErrorToBadRequest(synError)
+		case errors.As(err, &semErr) && isClientSemanticError(semErr):
+			return convertSemanticErrorToBadRequest(semErr)
 		case errors.As(err, &maxBytesError):
-			return fmt.Errorf("body must not be larger than %d bytes", maxBytesError.Limit)
-		case errors.As(err, &invalidUnmarshalErro):
-			panic(err)
+			return convertMaxBytesErrorToBadRequest(maxBytesError)
 		default:
 			return err
 		}
 	}
 
-	err = dec.Decode(&struct{}{})
-	if !errors.Is(err, io.EOF) {
-		return errors.New("body must only contain a single JSON value")
+	return nil
+}
+
+func convertSyntaticErrorToBadRequest(synErr *jsontext.SyntacticError) *badRequestError {
+	if errors.Is(synErr, io.ErrUnexpectedEOF) && synErr.ByteOffset == 0 {
+		return &badRequestError{Message: "request body must not be empty"}
 	}
 
-	return nil
+	var buf strings.Builder
+
+	pointer := string(synErr.JSONPointer)
+	if pointer == "" {
+		pointer = "request body"
+	}
+
+	fmt.Fprintf(&buf, "%s contains malformed JSON", pointer)
+
+	offset := synErr.ByteOffset
+	if offset > 0 {
+		fmt.Fprintf(&buf, " at position %d", offset)
+	}
+
+	detail := synErr.Err.Error()
+	if detail == "unexpected EOF" {
+		detail = "unexpected end of JSON"
+	}
+	fmt.Fprintf(&buf, ": %s", detail)
+
+	return &badRequestError{Message: buf.String()}
+}
+
+func isClientSemanticError(semErr *json.SemanticError) bool {
+
+	if semErr.Err != nil {
+		msgs := []string{
+			"ambiguous object member name",
+			"cannot derive concrete type for nil interface with finite type set",
+			"Go struct has no exported fields",
+			"value must be passed as a non-nil pointer reference",
+		}
+		if slices.Contains(msgs, semErr.Err.Error()) {
+			return false
+		}
+	}
+
+	if semErr.ByteOffset == 0 && semErr.JSONKind != jsontext.KindBeginObject {
+		return true
+	}
+
+	if semErr.ByteOffset > 0 {
+		return true
+	}
+
+	return false
+}
+
+func convertSemanticErrorToBadRequest(semErr *json.SemanticError) *badRequestError {
+	if errors.Is(semErr, json.ErrUnknownName) {
+		return &badRequestError{
+			Message: fmt.Sprintf("request body contains unknown key %s", semErr.JSONPointer),
+		}
+	}
+
+	var buf strings.Builder
+
+	pointer := string(semErr.JSONPointer)
+	if pointer == "" {
+		pointer = "request body"
+	}
+
+	fmt.Fprintf(&buf, "%s contains an unsupported JSON type or invalid value", pointer)
+
+	offset := semErr.ByteOffset
+	if offset > 0 {
+		fmt.Fprintf(&buf, " at position %d", offset)
+	}
+
+	return &badRequestError{Message: buf.String()}
+}
+
+func convertMaxBytesErrorToBadRequest(maxBytesErr *http.MaxBytesError) *badRequestError {
+	return &badRequestError{
+		Message: fmt.Sprintf("request body must not be larger than %d bytes", maxBytesErr.Limit),
+	}
 }

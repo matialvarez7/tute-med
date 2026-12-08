@@ -5,6 +5,10 @@ import (
 	"net/http"
 )
 
+type badRequestError struct {
+	Message string
+}
+
 func (app *application) logError(r *http.Request, err error) {
 	var (
 		method = r.Method
@@ -21,7 +25,7 @@ func (app *application) errorReponse(w http.ResponseWriter, r *http.Request, sta
 	err := app.writeJSON(w, status, env, nil)
 	if err != nil {
 		app.logError(r, err)
-		w.WriteHeader(500)
+		w.WriteHeader(http.StatusInternalServerError)
 	}
 }
 
@@ -43,6 +47,10 @@ func (app *application) methodNotAllowedResponse(w http.ResponseWriter, r *http.
 
 	message := fmt.Sprintf("the %s method is not supported for this resource", r.Method)
 	app.errorReponse(w, r, http.StatusMethodNotAllowed, message)
+}
+
+func (e badRequestError) Error() string {
+	return e.Message
 }
 
 func (app *application) badRequestResponse(w http.ResponseWriter, r *http.Request, err error) {

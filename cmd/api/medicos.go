@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
 
 	"github.com/matialvarez7/tute-med/internal/data"
 	"github.com/matialvarez7/tute-med/internal/validator"
@@ -18,12 +17,6 @@ func (app *application) crearMedicoHandler(w http.ResponseWriter, r *http.Reques
 		Telefono     string `json:"telefono"`
 		Documento    string `json:"documento"`
 		Especialidad string `json:"especialidad"`
-		Direccion    struct {
-			Calle     string `json:"calle"`
-			Numero    string `json:"numero"`
-			Localidad string `json:"localidad"`
-			Ciudad    string `json:"ciudad"`
-		} `json:"direccion"`
 	}
 
 	err := app.readJSON(w, r, &input)
@@ -38,18 +31,12 @@ func (app *application) crearMedicoHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	medico := &data.Medico{
+	medico := data.Medico{
 		Nombre:       input.Nombre,
 		Email:        input.Email,
 		Telefono:     input.Telefono,
 		Documento:    input.Documento,
 		Especialidad: input.Especialidad,
-		Direccion: data.Direccion{
-			Calle:     input.Direccion.Calle,
-			Numero:    input.Direccion.Numero,
-			Localidad: input.Direccion.Localidad,
-			Ciudad:    input.Direccion.Ciudad,
-		},
 	}
 
 	v := validator.New()
@@ -59,7 +46,19 @@ func (app *application) crearMedicoHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	fmt.Fprintf(w, "%+v\n", input)
+	medico, err = app.models.Medicos.Insert(medico)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+
+	headers := make(http.Header)
+	headers.Set("Location", fmt.Sprintf("/v1/medicos/%d", medico.ID))
+
+	err = app.writeJSON(w, http.StatusCreated, envelope{"medico": medico}, headers)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
 }
 
 func (app *application) obtenerMedicoHandler(w http.ResponseWriter, r *http.Request) {
@@ -70,21 +69,15 @@ func (app *application) obtenerMedicoHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	medico := data.Medico{
-		ID:           id,
-		CreatedAt:    time.Now(),
-		UpdatedAt:    time.Now(),
-		Nombre:       "Cosme Fulanito",
-		Email:        "cosme@prueba.com",
-		Telefono:     "1123456789",
-		Documento:    "12345678",
-		Especialidad: "Clínico",
-		Direccion: data.Direccion{
-			Calle:     "Calle falsa",
-			Numero:    "123",
-			Localidad: "Springfield",
-			Ciudad:    "Springfield",
-		},
+	medico, err := app.models.Medicos.Get(id)
+	if err != nil {
+		switch {
+		case errors.Is(err, data.ErrRecordNotFound):
+			app.notFoundResponse(w, r)
+		default:
+			app.serverErrorResponse(w, r, err)
+		}
+		return
 	}
 
 	err = app.writeJSON(w, http.StatusOK, envelope{"medico": medico}, nil)

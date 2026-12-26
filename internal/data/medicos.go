@@ -80,9 +80,46 @@ func (m *MedicoModel) Get(id int) (Medico, error) {
 }
 
 func (m *MedicoModel) Update(medico Medico) (Medico, error) {
-	return Medico{}, nil
+	query := `
+	UPDATE medicos
+	SET nombre = $1, email = $2, telefono = $3, documento = $4, especialidad = $5, updated_at = NOW()
+	WHERE id = $6
+	RETURNING updated_at`
+
+	args := []any{
+		medico.Nombre,
+		medico.Email,
+		medico.Telefono,
+		medico.Documento,
+		medico.Especialidad,
+		medico.ID,
+	}
+
+	err := m.DB.QueryRow(query, args...).Scan(&medico.UpdatedAt)
+	return medico, err
 }
 
 func (m *MedicoModel) Delete(id int) error {
+	if id < 1 {
+		return ErrRecordNotFound
+	}
+	query := `
+	DELETE FROM medicos
+	WHERE id = $1`
+
+	result, err := m.DB.Exec(query, id)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrRecordNotFound
+	}
+
 	return nil
 }

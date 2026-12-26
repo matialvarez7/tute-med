@@ -17,6 +17,8 @@ func (app *application) routes() http.Handler {
 	router.HandlerFunc(http.MethodGet, "/v1/healthcheck", app.healthcheckHandler)
 	router.HandlerFunc(http.MethodPost, "/v1/medicos", app.crearMedicoHandler)
 	router.HandlerFunc(http.MethodGet, "/v1/medicos/:id", app.obtenerMedicoHandler)
+	router.HandlerFunc(http.MethodPut, "/v1/medicos/:id", app.actualizarMedicohandler)
+	router.HandlerFunc(http.MethodDelete, "/v1/medicos/:id", app.eliminarMedicoHandler)
 
 	return app.recoverPanic(router)
 }

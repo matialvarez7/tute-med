@@ -85,3 +85,93 @@ func (app *application) obtenerMedicoHandler(w http.ResponseWriter, r *http.Requ
 		app.serverErrorResponse(w, r, err)
 	}
 }
+
+func (app *application) actualizarMedicohandler(w http.ResponseWriter, r *http.Request) {
+	id, err := app.readIDParam(r)
+	if err != nil {
+		app.notFoundResponse(w, r)
+		return
+	}
+
+	medico, err := app.models.Medicos.Get(id)
+	if err != nil {
+		switch {
+		case errors.Is(err, data.ErrRecordNotFound):
+			app.notFoundResponse(w, r)
+			return
+		default:
+			app.serverErrorResponse(w, r, err)
+		}
+		return
+	}
+
+	var input struct {
+		Nombre       string `json:"nombre"`
+		Email        string `json:"email"`
+		Telefono     string `json:"telefono"`
+		Documento    string `json:"documento"`
+		Especialidad string `json:"especialidad"`
+	}
+
+	err = app.readJSON(w, r, &input)
+	if err != nil {
+		var badRequestErr *badRequestError
+		switch {
+		case errors.As(err, &badRequestErr):
+			app.badRequestResponse(w, r, err)
+		default:
+			app.serverErrorResponse(w, r, err)
+		}
+		return
+	}
+
+	medico.Nombre = input.Nombre
+	medico.Email = input.Email
+	medico.Telefono = input.Telefono
+	medico.Documento = input.Documento
+	medico.Especialidad = input.Especialidad
+
+	v := validator.New()
+
+	if data.ValidateMedico(v, medico); !v.Valid() {
+		app.failedValidatonResponse(w, r, v.Errors)
+		return
+	}
+
+	medico, err = app.models.Medicos.Update(medico)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+		return
+	}
+
+	err = app.writeJSON(w, http.StatusOK, envelope{"medico": medico}, nil)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+
+}
+
+func (app *application) eliminarMedicoHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := app.readIDParam(r)
+	if err != nil {
+		app.notFoundResponse(w, r)
+		return
+	}
+
+	err = app.models.Medicos.Delete(id)
+	if err != nil {
+		switch {
+		case errors.Is(err, data.ErrRecordNotFound):
+			app.notFoundResponse(w, r)
+			return
+		default:
+			app.serverErrorResponse(w, r, err)
+		}
+		return
+	}
+
+	err = app.writeJSON(w, http.StatusOK, envelope{"message": "médico eliminado exitosamente"}, nil)
+	if err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
